@@ -89,11 +89,12 @@ Reported upstream on 2026-12-07 with the patch and the repro:
 https://code.ffmpeg.org/FFmpeg/FFmpeg/issues/26670. Drop this patch once a
 release carries the fix.
 
-Agent also asks swresample for 32 bit internal samples on Windows
-(`FFmpegHelper.UseSafeResampler`), which has no assembly and so avoids this
-code. That covers Agent's own resamplers only; FFmpeg's internal ones (the
-Opus decoder resamples SILK frames with swresample) need this patch. Once
-every shipped Windows bundle carries it, the Agent workaround can go.
+Agent briefly carried a workaround too (32 bit internal samples on Windows,
+which has no assembly and so avoids this code). It was removed on 2026-12-07
+once the patched builds were published: it covered Agent's own resamplers
+only, not FFmpeg's internal ones (the Opus decoder resamples SILK frames with
+swresample), so this patch is the fix. A GPL `ffmpeg9.1` folder downloaded
+before that date still holds the unpatched DLLs.
 
 ## Dropped: 0002-rtsp-limit-the-number-of-redirects.patch
 
