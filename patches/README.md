@@ -80,8 +80,10 @@ Tested with `0004-repro/swr_redzone.c`, which interrupts a resampling thread
 with special APCs at four stack depths: stock 9.1 failed in 12 of 12 runs
 (`AVERROR(EINVAL)`, 0xC0000005 or 0xC0000409); a 9.1 `swresample-7.dll` with
 the same change made in the binary failed in 0 of 12, with identical output.
-The patch itself has not been through a build yet: after the first patched
-build, run the repro against the new DLLs. `resample.asm` is identical in 9.1
+The first patched build (Build Windows run 47776974875, 2026-12-07, gpl and
+lgpl) passed too: 0 of 24 runs failed, shadow stacks on and off, and all 18
+functions address the shadow space. Run the repro again after an FFmpeg
+version bump. `resample.asm` is identical in 9.1
 and master (2026-11-21), so it applies to both; 9.0 has a different file.
 Reported upstream on 2026-12-07 with the patch and the repro:
 https://code.ffmpeg.org/FFmpeg/FFmpeg/issues/26670. Drop this patch once a
