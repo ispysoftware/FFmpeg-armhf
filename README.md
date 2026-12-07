@@ -46,7 +46,7 @@ All dependencies are compiled statically into the FFmpeg `.so` / `.dylib` / `.dl
 | libopus     | 1.6.1   | BSD         | both    | Opus audio codec                 |
 | libvorbis   | 1.3.7   | BSD         | both    | Vorbis audio codec               |
 | libmp3lame  | 3.100   | LGPL 2      | both    | MP3 encoder                      |
-| OpenSSL     | 3.5.9   | Apache 2.0  | both    | HTTPS / RTMPS transport          |
+| OpenSSL     | 3.5.10  | Apache 2.0  | both    | HTTPS / RTMPS transport          |
 | zlib        | 1.3.2   | zlib        | both    | Deflate (MKV/MP4 metadata)       |
 | bzip2       | 1.0.8   | BSD-like    | both    | bzip2 demux                      |
 | liblzma/xz  | 5.8.4   | Public Domain | both  | xz/lzma demux                    |

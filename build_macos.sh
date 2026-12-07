@@ -32,7 +32,7 @@ FFMPEG_VER=${FFMPEG_VER:-9.1}
 ZLIB_VER=1.3.2
 BZIP2_VER=1.0.8
 XZ_VER=5.8.4
-OPENSSL_VER=3.5.9
+OPENSSL_VER=3.5.10
 OGG_VER=1.3.6
 VORBIS_VER=1.3.7
 OPUS_VER=1.6.1
@@ -178,9 +178,11 @@ echo "==> OpenSSL ${OPENSSL_VER}"
 # canonical distribution point for current releases.
 curl -fsSL --retry 3 --retry-delay 5 "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VER}/openssl-${OPENSSL_VER}.tar.gz" | tar xz
 cd openssl-${OPENSSL_VER}
+# no-quic: FFmpeg only creates TLS/DTLS contexts (tls_openssl.c), never QUIC, so
+# leaving OpenSSL's QUIC stack out removes code (and its CVEs) nothing can reach.
 ./Configure ${OPENSSL_TARGET} \
     --prefix=${SYSROOT} --openssldir=${SYSROOT}/ssl \
-    --libdir=lib no-shared no-tests no-apps
+    --libdir=lib no-shared no-tests no-apps no-quic
 make -j${JOBS} && make install_sw
 cd "${BUILD_DIR}" && rm -rf openssl-*
 
