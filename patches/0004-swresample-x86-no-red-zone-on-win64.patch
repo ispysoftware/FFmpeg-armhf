@@ -1,0 +1,45 @@
+diff --git a/libswresample/x86/resample.asm b/libswresample/x86/resample.asm
+index d6501e1..ca1eeb1 100644
+--- a/libswresample/x86/resample.asm
++++ b/libswresample/x86/resample.asm
+@@ -64,12 +64,17 @@ cglobal resample_common_%1, 0, 15, 2, ctx, dst, src, phase_count, index, frac, \
+                                       min_filter_len_x4, dst_incr_div, src_incr, \
+                                       phase_mask, dst_end, filter_bank
+ 
+-    ; use red-zone for variable storage
+-%define ctx_stackq            [rsp-0x8]
+-%define src_stackq            [rsp-0x10]
+ %if WIN64
++    ; win64 has no red zone: anything the kernel delivers to the thread (an
++    ; exception, an asynchronous user-mode APC) overwrites the memory below
++    ; rsp. Use the shadow space of the first two arguments instead.
++%define ctx_stackq            [rstk + stack_offset + 8]
++%define src_stackq            [rstk + stack_offset + 16]
+ %define update_context_stackd r4m
+ %else ; unix64
++    ; use red-zone for variable storage
++%define ctx_stackq            [rsp-0x8]
++%define src_stackq            [rsp-0x10]
+ %define update_context_stackd [rsp-0x14]
+ %endif
+ 
+@@ -289,13 +294,16 @@ cglobal resample_linear_%1, 0, 15, 5, ctx, phase_mask, src, phase_count, index,
+     mov                         dstq, r1mp
+ %endif
+ 
++%if WIN64
++    ; win64 has no red zone, see resample_common above
++%define ctx_stackq            [rstk + stack_offset + 8]
++%define src_stackq            [rstk + stack_offset + 16]
++%define update_context_stackd r4m
++%else ; unix64
+     ; use red-zone for variable storage
+ %define ctx_stackq            [rsp-0x8]
+ %define src_stackq            [rsp-0x10]
+ %define phase_mask_stackd     [rsp-0x14]
+-%if WIN64
+-%define update_context_stackd r4m
+-%else ; unix64
+ %define update_context_stackd [rsp-0x18]
+ %endif
+ 

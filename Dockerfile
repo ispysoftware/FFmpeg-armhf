@@ -955,6 +955,8 @@ RUN . /env.sh && set -eux \
 # 0003: D3D12 decoders, frame downloads and scale_d3d12 share a small pool of
 #       command queues per device instead of one each — NVIDIA removes the
 #       device once a process creates ~50 video queues (see patches/README.md).
+# 0004: the x86 resampler keeps two pointers below rsp; Windows has no red zone,
+#       so an APC or exception mid-call corrupts them (win64 only, see README).
 COPY patches/ /patches/
 
 RUN . /env.sh && set -eux \

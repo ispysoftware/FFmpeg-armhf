@@ -51,6 +51,48 @@ its device, so a removed device isn't kept alive. The three call sites
 (`d3d12va_decode.c`, `hwcontext_d3d12va.c` helper objects, `vf_scale_d3d12.c`)
 take their queue from it. Not upstream (yet).
 
+## 0004-swresample-x86-no-red-zone-on-win64.patch
+
+`libswresample/x86/resample.asm` (`resample_common_*` and `resample_linear_*`,
+every int16 / float / double variant) keeps its context pointer at `[rsp-0x8]`
+and its source pointer at `[rsp-0x10]`: "use red-zone for variable storage".
+That is fine on unix64. Windows x64 has no red zone, so anything the kernel
+delivers to the thread mid-call overwrites those slots: a special user-mode
+APC (`QueueUserAPC2`) does, when the stack happens to sit at the one depth in
+four where the kernel's frame reaches `[rsp-0x10]`. Shadow stacks on or off
+makes no difference to that.
+
+The function then returns a garbage "samples consumed" count, swresample adds
+it to `in_buffer_index` and subtracts it from `in_buffer_count`, and the next
+pass reads far outside the buffer: `swr_convert` returns `AVERROR(EINVAL)` or
+the process dies with an access violation in swresample. Found from a crash
+dump on 2026-12-07 (index -416,071,819, count 416,074,805, and the overwritten
+slot holding the thread's shadow stack pointer). That crash happened in Agent
+under the Visual Studio debugger as a recording closed. What delivered the
+interrupt is not known: forced GCs alone did not reproduce it in 60 runs, so
+it may need a debugger.
+
+The patch makes the win64 build use the shadow space of the first two
+arguments (`[rstk + stack_offset + 8]` and `+ 16`), which the callee owns.
+unix64 and x86-32 are untouched, so this changes nothing on Linux or macOS.
+
+Tested with `0004-repro/swr_redzone.c`, which interrupts a resampling thread
+with special APCs at four stack depths: stock 9.1 failed in 12 of 12 runs
+(`AVERROR(EINVAL)`, 0xC0000005 or 0xC0000409); a 9.1 `swresample-7.dll` with
+the same change made in the binary failed in 0 of 12, with identical output.
+The patch itself has not been through a build yet: after the first patched
+build, run the repro against the new DLLs. `resample.asm` is identical in 9.1
+and master (2026-11-21), so it applies to both; 9.0 has a different file.
+Reported upstream on 2026-12-07 with the patch and the repro:
+https://code.ffmpeg.org/FFmpeg/FFmpeg/issues/26670. Drop this patch once a
+release carries the fix.
+
+Agent also asks swresample for 32 bit internal samples on Windows
+(`FFmpegHelper.UseSafeResampler`), which has no assembly and so avoids this
+code. That covers Agent's own resamplers only; FFmpeg's internal ones (the
+Opus decoder resamples SILK frames with swresample) need this patch. Once
+every shipped Windows bundle carries it, the Agent workaround can go.
+
 ## Dropped: 0002-rtsp-limit-the-number-of-redirects.patch
 
 Was a backport of FFmpeg master `f5d4fd186c` ("avformat/rtsp: limit the number
