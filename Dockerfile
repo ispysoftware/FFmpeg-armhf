@@ -957,6 +957,8 @@ RUN . /env.sh && set -eux \
 #       device once a process creates ~50 video queues (see patches/README.md).
 # 0004: the x86 resampler keeps two pointers below rsp; Windows has no red zone,
 #       so an APC or exception mid-call corrupts them (win64 only, see README).
+# 0005: libvpx (VP8/VP9) takes a bit_rate changed after the encoder opened, so
+#       WebRTC congestion control can lower the rate (VP8 needs CBR, see README).
 COPY patches/ /patches/
 
 RUN . /env.sh && set -eux \

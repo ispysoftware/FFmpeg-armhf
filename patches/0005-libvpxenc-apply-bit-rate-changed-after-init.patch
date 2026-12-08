@@ -1,0 +1,53 @@
+diff --git a/libavcodec/libvpxenc.c b/libavcodec/libvpxenc.c
+index 076cbc0..6f8051f 100644
+--- a/libavcodec/libvpxenc.c
++++ b/libavcodec/libvpxenc.c
+@@ -147,6 +147,11 @@ typedef struct VPxEncoderContext {
+      * encounter a frame with ROI side data.
+      */
+     int roi_warned;
++    /**
++     * The bit_rate the encoder was last given. When avctx->bit_rate differs
++     * from it, the new rate is passed on to libvpx before the next frame.
++     */
++    int64_t bit_rate;
+ #if CONFIG_LIBVPX_VP9_ENCODER && defined(VPX_CTRL_VP9E_SET_MAX_INTER_BITRATE_PCT)
+     vpx_svc_ref_frame_config_t ref_frame_config;
+ #endif
+@@ -1124,6 +1129,7 @@ static av_cold int vpx_init(AVCodecContext *avctx,
+         // Set bitrate to default value. Also sets CRF to default if needed.
+         set_vpx_defaults(avctx, &enccfg);
+     }
++    ctx->bit_rate = avctx->bit_rate;
+ 
+     if (avctx->codec_id == AV_CODEC_ID_VP9 && ctx->lossless == 1) {
+         enccfg.rc_min_quantizer =
+@@ -1798,6 +1804,28 @@ static int vpx_encode(AVCodecContext *avctx, AVPacket *pkt,
+         }
+     }
+ 
++    /* avctx->bit_rate changed after init: congestion control on a live
++     * stream. libvpx takes a new target on a running encoder (no key frame,
++     * its rate control carries on from where it is), but nothing passed it
++     * on, which left the qmax above as the only brake, and that does nothing
++     * to a picture that is not near it. Not with temporal layers, whose rates
++     * are set per layer, nor in two-pass. If libvpx refuses the rate, the
++     * stream carries on at the old one. */
++    if (avctx->bit_rate > 0 && avctx->bit_rate != ctx->bit_rate &&
++        enccfg->ts_number_layers <= 1 &&
++        !(avctx->flags & (AV_CODEC_FLAG_PASS1 | AV_CODEC_FLAG_PASS2))) {
++        struct vpx_codec_enc_cfg cfg = *enccfg;
++        cfg.rc_target_bitrate = av_rescale_rnd(avctx->bit_rate, 1, 1000,
++                                               AV_ROUND_NEAR_INF);
++#if CONFIG_LIBVPX_VP9_ENCODER
++        cfg.ss_target_bitrate[0] = cfg.rc_target_bitrate;
++#endif
++        ctx->bit_rate = avctx->bit_rate;
++        if (cfg.rc_target_bitrate > 0 &&
++            vpx_codec_enc_config_set(&ctx->encoder, &cfg) != VPX_CODEC_OK)
++            log_encoder_error(avctx, &ctx->encoder, "Error changing the encoder bitrate");
++    }
++
+     if (frame) {
+         const AVFrameSideData *sd = av_frame_get_side_data(frame, AV_FRAME_DATA_REGIONS_OF_INTEREST);
+         rawimg                      = &ctx->rawimg;

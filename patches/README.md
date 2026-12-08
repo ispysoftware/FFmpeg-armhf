@@ -96,6 +96,70 @@ only, not FFmpeg's internal ones (the Opus decoder resamples SILK frames with
 swresample), so this patch is the fix. A GPL `ffmpeg9.1` folder downloaded
 before that date still holds the unpatched DLLs.
 
+## 0005-libvpxenc-apply-bit-rate-changed-after-init.patch
+
+`libavcodec/libvpxenc.c` reads `avctx->bit_rate` once, in `vpx_init`. A rate
+written to the codec context afterwards never reaches libvpx: the only thing
+`vpx_encode` passes on per frame is a changed `qmax`. libx264, NVENC and QSV
+all take a changed `bit_rate` on a running encoder, so VP8 and VP9 were the
+only WebRTC encoders in Agent that could not follow its congestion controller.
+Agent raised `qmax` instead, which only helps a picture that is already at
+`qmax`. On a link capped at 96 kbps a still scene kept sending about 170 kbps
+and the viewer got no picture until the cap was lifted (Pi, 2026-12-08).
+
+The patch remembers the `bit_rate` the encoder was last given and, in
+`vpx_encode`, passes a changed one to libvpx with `vpx_codec_enc_config_set`
+before the frame is encoded - the call the `qmax` block above it already makes.
+Only the target changes (`rc_target_bitrate`, and `ss_target_bitrate[0]` for
+VP9, as at init): the buffer sizes are in milliseconds, so they follow it, and
+the rate-control mode stays what it was at open. It does nothing with temporal
+layers (their rates are set per layer) or in two-pass. The applied rate is
+remembered rather than compared with libvpx's config because VP9 clamps the
+target it stores, which would mean a reconfigure on every frame. If libvpx
+refuses the rate, the error is logged and encoding carries on at the old rate.
+
+**The patch is not enough for VP8 on its own: the encoder must be opened in
+CBR** (`rc_min_rate == rc_max_rate == bit_rate`, which makes the wrapper pick
+`VPX_CBR`). In one-pass VBR libvpx VP8 keeps a 60 second budget, and while the
+stream is inside it the quantiser is held at its running average
+(`calc_pframe_target_size` in `vp8/encoder/ratectrl.c`, the `ni_av_qi` branch),
+so a new target is ignored until the surplus is spent. VP9 has no such hold.
+
+Measured with `0005-repro` (libvpx 1.17.0 in the 9.1 LGPL Windows build,
+1920x1080 at 10 fps, Agent's encoder settings, synthetic scenes, rate cut at
+60 s and restored later; kbps before the cut / 0-10 s after it / once settled):
+
+| VP8 scene, cut | VBR, qmax only (stock) | VBR + target | CBR + target |
+|---|---|---|---|
+| still, 6000 to 96 | 433 / 567 / 550 | 418 / 454 / 114 after 120 s | 436 / 112 / 109 |
+| slow motion, 6000 to 200 | 728 / 806 / 800 | 744 / 764 / 203 after 160 s | 738 / 199 / 195 |
+| busy, 6000 to 1000 | 6007 / 6038 / 6030 | 6008 / 6663 / 1017 after 40 s | 5962 / 1046 / 980 |
+
+In VBR the target change did nothing for 30 to 60 seconds (the busy scene sent
+11% more meanwhile) and took over a minute to come back after the restore. In
+CBR the stream was on the new rate within a second of the cut, and back within
+a second of the restore. CBR without the target change behaved like VBR
+without it, so opening in CBR on an unpatched FFmpeg costs nothing. 96 kbps is
+below what that still scene can reach: the key frame every 5 seconds takes
+half of the 109. VP9 followed the target within a second in both modes, with
+no errors (still scene 1876 to 405 kbps VBR, 2218 to 210 CBR; the key frames
+are most of what is left).
+
+`0005-repro` runs on an FFmpeg without the patch: the stock `qmax` block copies
+libvpx's whole config and applies it again, so the harness writes the new
+target into libvpx's copy and changes `qmax`, which ends in the same
+`vpx_codec_enc_config_set` call. That tests libvpx, not the patched wrapper.
+The patch itself applies to the 9.1 source with no fuzz (`git apply --check`
+on tag n9.1) but has not been compiled or run as of 2026-12-08. On the first
+patched build, run the repro again (its "qmax-only" scenarios should then give
+the "+target" numbers) and repeat the Agent test: a WebRTC live view of a still
+scene through a 96 kbps policer should drop to the cap instead of freezing.
+Build the repro outside this folder, or delete its `bin` and `obj`, so they are
+not copied into the Docker build context.
+
+Not reported upstream. Check the hunks after each FFmpeg version bump and run
+the repro after a libvpx bump.
+
 ## Dropped: 0002-rtsp-limit-the-number-of-redirects.patch
 
 Was a backport of FFmpeg master `f5d4fd186c` ("avformat/rtsp: limit the number
