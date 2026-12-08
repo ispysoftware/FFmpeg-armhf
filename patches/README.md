@@ -145,15 +145,31 @@ half of the 109. VP9 followed the target within a second in both modes, with
 no errors (still scene 1876 to 405 kbps VBR, 2218 to 210 CBR; the key frames
 are most of what is left).
 
-`0005-repro` runs on an FFmpeg without the patch: the stock `qmax` block copies
-libvpx's whole config and applies it again, so the harness writes the new
-target into libvpx's copy and changes `qmax`, which ends in the same
+Those numbers come from an FFmpeg without the patch: the stock `qmax` block
+copies libvpx's whole config and applies it again, so the harness writes the
+new target into libvpx's copy and changes `qmax`, which ends in the same
 `vpx_codec_enc_config_set` call. That tests libvpx, not the patched wrapper.
-The patch itself applies to the 9.1 source with no fuzz (`git apply --check`
-on tag n9.1) but has not been compiled or run as of 2026-12-08. On the first
-patched build, run the repro again (its "qmax-only" scenarios should then give
-the "+target" numbers) and repeat the Agent test: a WebRTC live view of a still
-scene through a 96 kbps policer should drop to the cap instead of freezing.
+
+The patched wrapper was then tested on the first build that carried it (Build
+Windows run 48034683064 and Build Linux arm64 run 48034677260, both dispatched
+from `main` at 81c76c8 on 2026-12-08, nothing published). It compiled on both.
+On the Windows LGPL archive the repro's `patched` set, which writes nothing
+into libvpx's config, gave the CBR + target numbers above with no errors: VP8
+still 437 to 113 kbps and back to 440, slow motion 748 to 200, busy 5978 to
+1063, each within a second of the cut and of the restore; VP9 busy 3339 to
+1018 (VBR). Writing `bit_rate` alone, with `qmax` untouched, worked too.
+
+One thing the `qmax` set showed: with the target passed on, a higher `qmax`
+is no longer free. On the busy scene cut to 1000 kbps a fixed `qmax` of 50
+held the rate at an average quantiser of 31 and was back at 5970 kbps after
+the restore; with 63, fixed or raised with the cut as Agent does, the same rate
+came at an average quantiser of 48 and the stream was still at 5100-5200 kbps
+a minute after the restore. The higher `qmax` only pays when the target cannot
+be reached below it: the still scene cut to 96 kbps settled at 145 kbps with
+50, 130 with 56 and 109 with 63.
+
+Still to do: the Agent test on the Pi, a WebRTC live view of a still scene
+through a 96 kbps policer, which should drop to the cap instead of freezing.
 Build the repro outside this folder, or delete its `bin` and `obj`, so they are
 not copied into the Docker build context.
 

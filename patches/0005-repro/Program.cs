@@ -2,19 +2,21 @@
 // mid-stream? Encodes a synthetic 1920x1080 10 fps scene with Agent's WebRTC VP8 / VP9 settings,
 // cuts the rate, restores it, and prints kbps and the average quantiser per 10 seconds.
 //
-// It runs on an FFmpeg WITHOUT patch 0005. The stock wrapper never passes a changed bit_rate on,
+//   dotnet run -c Release -- <folder with the FFmpeg DLLs> [set] [noise]
+//
+// Sets for an FFmpeg WITH patch 0005 (the rate reaches libvpx only through avctx->bit_rate):
+// patched = VP8 in CBR and VP9, as Agent's ApplyBitrate writes it and with bit_rate alone
+// qmax    = VP8 in CBR: a fixed qmax of 50 / 56 / 63 against raising qmax with the cut
+//
+// Sets for an FFmpeg WITHOUT the patch. The stock wrapper never passes a changed bit_rate on,
 // but its qmax block copies libvpx's whole config and re-applies it, so writing
 // rc_target_bitrate into libvpx's copy of the config and then changing qmax ends in the same
 // vpx_codec_enc_config_set call the patch makes ("+target" scenarios). "qmax-only" scenarios
 // leave the target alone, which is what an unpatched FFmpeg does with Agent's ApplyBitrate.
 // The offsets into libvpx's structs are for Win64 and are checked at open.
-//
-//   dotnet run -c Release -- <folder with the FFmpeg DLLs> [all|extra|vp9|calib] [noise]
-//
-// all   = VP8, still and slowly moving scene: VBR (how Agent opens VP8 on 2026-12-08) and CBR
+// all   = VP8, still and slowly moving scene, VBR and CBR
 // extra = VP8, CBR without the target change, and a busy scene that fills its target
 // vp9   = the same for VP9
-// On a patched FFmpeg, "+target" and "qmax-only" should give the same numbers.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -37,6 +39,8 @@ internal static unsafe class Program
         public int BufferMs = 200;  // Agent: rc_buffer_size = bit_rate / 5
         public double Noise;        // 0 = the default
         public bool Vp9;
+        public bool RateOnly;       // write bit_rate and leave qmax alone
+        public int OpenQmax;        // 0 = Agent's 50
         public double[] Kbps;       // per stream second
         public double[] Q;          // average quantiser per stream second
         public int[] Keys;
@@ -77,6 +81,32 @@ internal static unsafe class Program
             list.Add(new Scenario { Name = "VP9 still CBR +target", Vp9 = true, Cbr = true, Target = true, RestoreAt = 150, End = 200 });
             list.Add(new Scenario { Name = "VP9 busy VBR +target (patch)", Vp9 = true, Moving = true, Noise = 3.5, Target = true, CutBitrate = 500_000, RestoreAt = 150, End = 200 });
             list.Add(new Scenario { Name = "VP9 busy CBR +target", Vp9 = true, Moving = true, Noise = 3.5, Cbr = true, Target = true, CutBitrate = 500_000, RestoreAt = 150, End = 200 });
+        }
+        else if (what == "qmax")
+        {
+            // Patched FFmpeg: is the qmax raise still worth having, or is a fixed qmax better?
+            list.Add(new Scenario { Name = "VP8 busy CBR, qmax 50 fixed", Cbr = true, Moving = true, Noise = 3.5, CutBitrate = 1_000_000, RateOnly = true });
+            list.Add(new Scenario { Name = "VP8 busy CBR, qmax 56 fixed", Cbr = true, Moving = true, Noise = 3.5, CutBitrate = 1_000_000, RateOnly = true, OpenQmax = 56 });
+            list.Add(new Scenario { Name = "VP8 busy CBR, qmax 63 fixed", Cbr = true, Moving = true, Noise = 3.5, CutBitrate = 1_000_000, RateOnly = true, OpenQmax = 63 });
+            list.Add(new Scenario { Name = "VP8 busy CBR, qmax raised with the cut (Agent)", Cbr = true, Moving = true, Noise = 3.5, CutBitrate = 1_000_000 });
+            list.Add(new Scenario { Name = "VP8 slow motion CBR, qmax 50 fixed", Cbr = true, Moving = true, CutBitrate = 200_000, RateOnly = true });
+            list.Add(new Scenario { Name = "VP8 slow motion CBR, qmax 56 fixed", Cbr = true, Moving = true, CutBitrate = 200_000, RateOnly = true, OpenQmax = 56 });
+            list.Add(new Scenario { Name = "VP8 slow motion CBR, qmax 63 fixed", Cbr = true, Moving = true, CutBitrate = 200_000, RateOnly = true, OpenQmax = 63 });
+            list.Add(new Scenario { Name = "VP8 still CBR, qmax 56 fixed", Cbr = true, RateOnly = true, OpenQmax = 56 });
+            list.Add(new Scenario { Name = "VP8 still CBR, qmax 63 fixed", Cbr = true, RateOnly = true, OpenQmax = 63 });
+        }
+        else if (what == "patched")
+        {
+            // For an FFmpeg WITH patch 0005: nothing is written into libvpx's config, the rate
+            // reaches it only through avctx->bit_rate. "as Agent" = what ApplyBitrate writes.
+            list.Add(new Scenario { Name = "VP8 still CBR, as Agent (qmax + bit_rate)", Cbr = true });
+            list.Add(new Scenario { Name = "VP8 still CBR, bit_rate only", Cbr = true, RateOnly = true });
+            list.Add(new Scenario { Name = "VP8 slow motion CBR, as Agent", Cbr = true, Moving = true, CutBitrate = 200_000 });
+            list.Add(new Scenario { Name = "VP8 busy CBR, as Agent", Cbr = true, Moving = true, Noise = 3.5, CutBitrate = 1_000_000 });
+            list.Add(new Scenario { Name = "VP8 busy CBR, bit_rate only", Cbr = true, Moving = true, Noise = 3.5, CutBitrate = 1_000_000, RateOnly = true });
+            list.Add(new Scenario { Name = "VP9 still VBR, as Agent", Vp9 = true, RestoreAt = 150, End = 200 });
+            list.Add(new Scenario { Name = "VP9 busy VBR, as Agent", Vp9 = true, Moving = true, Noise = 3.5, CutBitrate = 500_000, RestoreAt = 150, End = 200 });
+            list.Add(new Scenario { Name = "VP9 busy VBR, bit_rate only", Vp9 = true, Moving = true, Noise = 3.5, CutBitrate = 500_000, RestoreAt = 150, End = 200, RateOnly = true });
         }
         else if (what == "extra")
         {
@@ -173,6 +203,7 @@ internal static unsafe class Program
             ctx->thread_count = 1;
             bpp = 0.1;
         }
+        if (s.OpenQmax > 0) ctx->qmax = q1 = s.OpenQmax;
         long calc = (long)(pixels * bpp * Fps);
         (long lo, long hi) = pixels <= 1280L * 720 ? (1_200_000L, 2_500_000L) : (2_000_000L, 6_000_000L);
         long open = Math.Clamp(calc, lo, hi);
@@ -228,7 +259,7 @@ internal static unsafe class Program
                 // ApplyBitrate
                 double ratio = Math.Clamp((double)want / open, 0.05, 1.0);
                 int delta = (int)Math.Round(6.0 * Math.Log2(1.0 / ratio));
-                ctx->qmax = Math.Clamp(q1 + delta, q1, 63);
+                if (!s.RateOnly) ctx->qmax = Math.Clamp(q1 + delta, q1, 63);
                 ctx->bit_rate = want;
                 ctx->rc_max_rate = want;
                 ctx->rc_min_rate = (long)(want * 0.75);
