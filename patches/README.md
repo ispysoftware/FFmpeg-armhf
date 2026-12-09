@@ -152,7 +152,7 @@ new target into libvpx's copy and changes `qmax`, which ends in the same
 
 The patched wrapper was then tested on the first build that carried it (Build
 Windows run 48034683064 and Build Linux arm64 run 48034677260, both dispatched
-from `main` at 81c76c8 on 2026-12-08, nothing published). It compiled on both.
+from `main` at 81c76c8 on 2026-12-08, neither published). It compiled on both.
 On the Windows LGPL archive the repro's `patched` set, which writes nothing
 into libvpx's config, gave the CBR + target numbers above with no errors: VP8
 still 437 to 113 kbps and back to 440, slow motion 748 to 200, busy 5978 to
@@ -168,8 +168,20 @@ a minute after the restore. The higher `qmax` only pays when the target cannot
 be reached below it: the still scene cut to 96 kbps settled at 145 kbps with
 50, 130 with 56 and 109 with 63.
 
-Still to do: the Agent test on the Pi, a WebRTC live view of a still scene
-through a 96 kbps policer, which should drop to the cap instead of freezing.
+Published on 2026-12-08: the `v9.1` tag was moved to 97c05ae, which rebuilt
+every platform, and the archives were on files.ispyconnect.com/libs/ by 11:30
+UTC, GPL and LGPL. A GPL `ffmpeg9.1` folder downloaded before then holds DLLs without this
+patch, and VP8 there ignores a changed rate even though Agent opens it in CBR.
+
+Tested in Agent on the Pi on 2026-12-08 and 09: a WebRTC live view in Chrome
+of a still 1024x768 scene that needs 150 to 170 kbps, the link limited with
+clumsy (which drops what is over the limit and queues nothing). With this
+patch and the CBR open the stream follows the congestion controller's rate.
+Limited to about 110 kbps it stays up, with 0 to 2 seconds without a frame in
+a 40 second cap. Limited to about 75 kbps it still stalls, for 3 to 20 seconds
+in 45: the scene at the hardest quantiser plus its key frames does not fit,
+which is the encoder's floor and nothing this patch can change.
+
 Build the repro outside this folder, or delete its `bin` and `obj`, so they are
 not copied into the Docker build context.
 
